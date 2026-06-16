@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="DS余额">
+  <meta name="theme-color" content="#0a0a1a">
+  <link rel="manifest" href="manifest.json">
+  <title>DeepSeek 用量</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #0a0a1a;
+      color: #e8e8f0;
+      min-height: 100vh;
+      padding: 20px 16px;
+    }
+    .container { max-width: 480px; margin: 0 auto; }
+    .header { text-align: center; margin-bottom: 20px; }
+    .header h1 { font-size: 28px; color: #00d4aa; }
+    .card {
+      background: #141428;
+      border: 1px solid #1e1e3a;
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    input {
+      width: 100%;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid #1e1e3a;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 15px;
+      color: #e8e8f0;
+      outline: none;
+      margin-bottom: 10px;
+    }
+    button {
+      background: #00d4aa;
+      color: #0a0a1a;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 20px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-right: 8px;
+    }
+    .result { margin-top: 20px; }
+    .balance-card {
+      background: #141428;
+      border: 1px solid #1e1e3a;
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 10px;
+    }
+    .label { font-size: 12px; color: #7a7a9a; margin-bottom: 8px; }
+    .value { font-size: 28px; font-weight: 700; color: #00d4aa; }
+    .error { background: rgba(255,68,102,0.1); border: 1px solid rgba(255,68,102,0.2); border-radius: 10px; padding: 12px; color: #ff4466; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>⚡ DeepSeek 用量</h1>
+    </div>
+
+    <div class="card">
+      <label style="color: #7a7a9a; font-size: 13px; display: block; margin-bottom: 8px;">API Key</label>
+      <input type="password" id="apiKey" placeholder="sk-..." autocomplete="off">
+      <div>
+        <button onclick="fetchBalance()">查询</button>
+        <button onclick="toggleVisibility()" style="background: rgba(255,255,255,0.08); color: #e8e8f0;">显示/隐藏</button>
+        <button onclick="clearKey()" style="background: rgba(255,68,102,0.12); color: #ff4466;">清除</button>
+      </div>
+    </div>
+
+    <div id="error" class="error" style="display:none;"></div>
+
+    <div id="result" class="result" style="display:none;"></div>
+  </div>
+
+  <script>
+    // Load saved key
+    window.onload = function() {
+      const saved = localStorage.getItem('ds_key');
+      if (saved) {
+        document.getElementById('apiKey').value = saved;
+      }
+    };
+
+    function toggleVisibility() {
+      const input = document.getElementById('apiKey');
+      input.type = input.type === 'password' ? 'text' : 'password';
+    }
+
+    function clearKey() {
+      localStorage.removeItem('ds_key');
+      document.getElementById('apiKey').value = '';
+      document.getElementById('result').style.display = 'none';
+    }
+
+    async function fetchBalance() {
+      const key = document.getElementById('apiKey').value.trim();
+      if (!key) { showError('请输入 API Key'); return; }
+      if (!key.startsWith('sk-')) { showError('API Key 应以 sk- 开头'); return; }
+
+      localStorage.setItem('ds_key', key);
+      hideError();
+
+      try {
+        const res = await fetch('https://api.deepseek.com/user/balance', {
+          headers: { 'Authorization': 'Bearer ' + key }
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => null);
+          throw new Error(err && err.error && err.error.message ? err.error.message : 'HTTP ' + res.status);
+        }
+
+        const data = await res.json();
+        renderBalance(data);
+      } catch (e) {
+        showError(e.message);
+      }
+    }
+
+    function renderBalance(data) {
+      const div = document.getElementById('result');
+      div.style.display = 'block';
+
+      let html = '';
+
+      // Available badge
+      if (data.is_available) {
+        html += '<div style="background: rgba(0,212,170,0.12); color: #00d4aa; padding: 10px 16px; border-radius: 12px; margin-bottom: 14px; font-size: 14px; font-weight: 600;">✅ 余额可用</div>';
+      } else {
+        html += '<div style="background: rgba(255,68,102,0.12); color: #ff4466; padding: 10px 16px; border-radius: 12px; margin-bottom: 14px; font-size: 14px; font-weight: 600;">🚫 余额不足</div>';
+      }
+
+      // Balance cards
+      if (data.balance_infos) {
+        data.balance_infos.forEach(function(info) {
+          const currency = info.currency === 'CNY' ? '¥' : '$';
+
+          html += '<div class="balance-card"><div class="label">总余额</div><div class="value">' + currency + ' ' + parseFloat(info.total_balance).toFixed(2) + '</div></div>';
+          html += '<div class="balance-card"><div class="label">赠送余额</div><div class="value" style="font-size: 22px; color: #00d4aa;">' + currency + ' ' + parseFloat(info.granted_balance).toFixed(2) + '</div></div>';
+          html += '<div class="balance-card"><div class="label">充值余额</div><div class="value" style="font-size: 22px;">' + currency + ' ' + parseFloat(info.topped_up_balance).toFixed(2) + '</div></div>';
+        });
+      }
+
+      div.innerHTML = html;
+    }
+
+    function showError(msg) {
+      const el = document.getElementById('error');
+      el.style.display = 'block';
+      el.textContent = '❌ ' + msg;
+    }
+
+    function hideError() {
+      document.getElementById('error').style.display = 'none';
+    }
+  </script>
+</body>
+</html>
